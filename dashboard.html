@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nohrd | Bike – Trainingsverlauf</title>
 <meta name="description" content="Trainingsverlauf aus dem nohrd-data-Repo – gelesen direkt aus GitHub.">
+<!-- Dashboard v1.1 – Monats-Archiv: Vormonat per Klick in den Training-Ordner sichern (Bericht + ZIP) -->
+<meta name="app-version" content="dashboard-1.1">
 <style>
   :root{ --navy:#1F3A4D; --ink:#2b2b2b; --mut:#9a9a9a; --line:#e6e6e6; --line2:#f1f1f1; }
   html,body{background:#fff;margin:0;padding:0}
@@ -39,6 +41,12 @@
   #tp p{color:#777;font-size:13px;margin:0 0 14px;line-height:1.5}
   #tp input{width:100%;box-sizing:border-box;padding:10px 12px;font-size:13px;border:1px solid #ccc;font-family:monospace}
   #tp button{margin-top:14px;padding:9px 22px;background:var(--navy);color:#fff;border:0;letter-spacing:.08em;text-transform:uppercase;font-size:12px;cursor:pointer}
+  /* Monats-Archiv-Banner */
+  #arch{text-align:center;margin:0 0 30px}
+  .archbtn{padding:10px 26px;background:var(--navy);color:#fff;border:0;border-radius:8px;letter-spacing:.1em;text-transform:uppercase;font-size:12px;cursor:pointer;font-family:inherit}
+  .archbtn:hover{background:#15303f}
+  .archbtn:disabled{opacity:.5;cursor:default}
+  #archstatus{display:block;color:#9a9a9a;font-size:12px;margin-top:10px;min-height:16px}
 </style>
 </head>
 <body>
@@ -46,6 +54,7 @@
   <div class="brand">Nohrd&nbsp;|&nbsp;Bike</div>
   <h1>Trainingsverlauf</h1>
   <div class="status" id="status">lädt …</div>
+  <div id="arch" style="display:none"><button id="archbtn" class="archbtn">sichern</button><span id="archstatus"></span></div>
   <div id="tp">
     <p>GitHub-Token (Lesezugriff auf <b>nohrd-data</b>) eingeben.<br>Du kannst denselben fine-grained Token wie in der Live-App verwenden.</p>
     <input id="tok" type="password" spellcheck="false" placeholder="github_pat_…" autocomplete="off">
@@ -157,6 +166,7 @@ async function load(){
   loaded={}; windowDays=30;
   if(!allFiles.length){ setStatus("Noch keine Fahrten im Repo.","err"); $("body").innerHTML=""; $("sum").innerHTML=""; $("more").style.display="none"; $("note").textContent=""; return; }
   await render();
+  maybeShowArchiveBanner();
 }
 
 async function render(){
@@ -184,6 +194,132 @@ async function render(){
   $("note").innerHTML=`${rows.length} Fahrten · letzte ${windowDays} Tage`+(fail?` · ${fail} nicht lesbar`:"")+` · Quelle: ${CFG.owner}/${CFG.repo} &nbsp;·&nbsp; <a id="settoken">Token ändern</a>`;
   $("settoken").onclick=()=>{ $("tp").style.display="block"; $("tok").value=getCfg().token||""; $("tok").focus(); };
 }
+
+/* =================== Monats-Archiv =================== */
+/* Beim ersten Dashboard-Besuch im neuen Monat: Knopf "<Vormonat> sichern".
+   Ein Klick schreibt Bericht + ZIP-Sicherung direkt in den Training-Ordner
+   (File System Access API, nur Chromium-Desktop). Nichts landet in Downloads. */
+const MON=["","Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"];
+const ARCH_KEY="nohrd_archived_months";
+function archivedMonths(){ try{ return JSON.parse(localStorage.getItem(ARCH_KEY)||"{}")||{}; }catch(e){ return {}; } }
+function markArchived(key){ const a=archivedMonths(); a[key]=Date.now(); try{ localStorage.setItem(ARCH_KEY,JSON.stringify(a)); }catch(e){} }
+function prevMonth(){ const d=new Date(); let pm=d.getMonth(), py=d.getFullYear(); if(pm===0){ pm=12; py--; } return {y:py,m:pm}; }
+
+function maybeShowArchiveBanner(){
+  const el=$("arch"); if(!el) return; el.style.display="none";
+  if(!window.showDirectoryPicker) return;                 // nur Chromium-Desktop
+  const {y,m}=prevMonth(); const key=y+"-"+pad(m);
+  if(archivedMonths()[key]) return;                        // bereits gesichert
+  if(!allFiles.some(f=>f.name.startsWith(y+" "+pad(m)+" "))) return; // keine Fahrten im Vormonat
+  $("archbtn").textContent=MON[m]+" sichern";
+  el.dataset.y=y; el.dataset.m=m; el.dataset.key=key;
+  el.style.display="";
+}
+
+/* Ordner-Handle merken (IndexedDB) */
+function idbOpen(){ return new Promise((res,rej)=>{ const r=indexedDB.open("nohrd-fs",1);
+  r.onupgradeneeded=()=>{ if(!r.result.objectStoreNames.contains("h")) r.result.createObjectStore("h"); };
+  r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+async function idbGet(k){ try{ const db=await idbOpen(); return await new Promise(res=>{ const t=db.transaction("h","readonly").objectStore("h").get(k); t.onsuccess=()=>res(t.result||null); t.onerror=()=>res(null); }); }catch(e){ return null; } }
+async function idbSet(k,v){ try{ const db=await idbOpen(); return await new Promise(res=>{ const t=db.transaction("h","readwrite").objectStore("h").put(v,k); t.onsuccess=()=>res(true); t.onerror=()=>res(false); }); }catch(e){ return false; } }
+async function getTrainingDir(){
+  let h=await idbGet("trainingDir");
+  if(h){ let p=await h.queryPermission({mode:"readwrite"}); if(p!=="granted") p=await h.requestPermission({mode:"readwrite"}); if(p==="granted") return h; }
+  const picked=await window.showDirectoryPicker({mode:"readwrite", id:"nohrd-training"});
+  await idbSet("trainingDir",picked); return picked;
+}
+async function writeFile(dir,name,bytes){ const fh=await dir.getFileHandle(name,{create:true}); const w=await fh.createWritable(); await w.write(bytes); await w.close(); }
+
+/* store-only ZIP (keine externe Abhängigkeit) */
+const CRCT=(()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(b){ let c=0xFFFFFFFF; for(let i=0;i<b.length;i++) c=CRCT[(c^b[i])&0xFF]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+function zipStore(files){
+  const enc=new TextEncoder(); const u16=n=>[n&255,(n>>8)&255]; const u32=n=>[n&255,(n>>8)&255,(n>>16)&255,(n>>24)&255];
+  const parts=[]; const central=[]; let off=0;
+  for(const f of files){
+    const nm=enc.encode(f.name), crc=crc32(f.data), sz=f.data.length;
+    const lh=new Uint8Array([].concat(u32(0x04034b50),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(sz),u32(sz),u16(nm.length),u16(0)));
+    parts.push(lh,nm,f.data);
+    central.push(new Uint8Array([].concat(u32(0x02014b50),u16(20),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(sz),u32(sz),u16(nm.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(off))),nm);
+    off+=lh.length+nm.length+f.data.length;
+  }
+  let clen=0; for(const c of central) clen+=c.length;
+  const eocd=new Uint8Array([].concat(u32(0x06054b50),u16(0),u16(0),u16(files.length),u16(files.length),u32(clen),u32(off),u16(0)));
+  const all=[...parts,...central,eocd]; let tot=0; for(const c of all) tot+=c.length;
+  const out=new Uint8Array(tot); let p=0; for(const c of all){ out.set(c,p); p+=c.length; } return out;
+}
+
+/* Bericht (statisch, im Dashboard-Stil) */
+async function fetchMonthRows(y,m){
+  const prefix=y+" "+pad(m)+" ";
+  const mf=allFiles.filter(f=>f.name.startsWith(prefix));
+  const out=[];
+  for(const f of mf){
+    let row=loaded[f.name];
+    if(row===undefined){ const cx=cache[f.name];
+      if(cx&&cx.sha===f.sha){ row=cx.row; }
+      else { try{ row=rowFrom(JSON.parse(await ghApi(CFG, CFG.path+"/"+f.name.split("/").map(encodeURIComponent).join("/"), true))); cache[f.name]={sha:f.sha,row}; saveCache(); }catch(e){ row=null; } }
+    }
+    if(row) out.push(row);
+  }
+  out.sort((a,b)=>b.ts-a.ts); return out;
+}
+function monthTiles(rows,y,m){
+  const sum=k=>rows.reduce((a,x)=>a+(x[k]||0),0);
+  const avg=arr=>{ const a=arr.filter(v=>v!=null); return a.length?a.reduce((s,x)=>s+x,0)/a.length:null; };
+  const kmh=avg(rows.map(x=>x.kmh)), avgW=avg(rows.map(x=>x.avgW));
+  const mw=rows.map(x=>x.maxW).filter(v=>v!=null); const maxW=mw.length?Math.max(...mw):null;
+  const tm=sum("min"), H=Math.floor(tm/60), M=Math.round(tm%60);
+  const tile=(num,lab,cls="")=>`<div class="tile ${cls}"><div class="num">${num}</div><div class="lab">${lab}</div></div>`;
+  return `<div class="sumhead">${MON[m]} ${y} · ${rows.length} Fahrten</div><div class="tiles">`+
+    tile(`${H}<span class="u">Std</span> ${pad(M)}<span class="u">Min</span>`,"Gesamtzeit","hero")+
+    tile(`${de(sum("km"),2)}<span class="u">km</span>`,"Distanz gesamt")+
+    tile(kmh==null?"–":de(kmh,2),"Ø km/h")+
+    tile(avgW==null?"–":de(avgW,0),"Ø Watt")+
+    tile(maxW==null?"–":de(maxW,0),"Max Watt")+
+    tile(de(sum("kcal"),0),"kcal")+`</div>`;
+}
+function buildMonthReport(rows,y,m){
+  const th=COLS.map(c=>`<th class="${c.l?"l":""}">${c.t}</th>`).join("");
+  const body=rows.map(r=>`<tr>${rowCells(r)}</tr>`).join("");
+  const css=':root{--navy:#1F3A4D;--ink:#2b2b2b;--mut:#9a9a9a;--line:#e6e6e6;--line2:#f1f1f1}html,body{background:#fff;margin:0;padding:0}body{font-family:"Helvetica Neue",Arial,sans-serif;font-weight:300;color:var(--ink);font-variant-numeric:tabular-nums}.wrap{max-width:1000px;margin:0 auto;padding:46px 24px 90px}.brand{text-align:center;letter-spacing:.3em;font-size:12px;color:#b5b5b5;text-transform:uppercase;margin-bottom:10px}h1{font-weight:300;letter-spacing:.22em;text-transform:uppercase;color:#8a8a8a;font-size:20px;text-align:center;margin:0 0 6px}.mon{text-align:center;color:#9a9a9a;font-size:13px;letter-spacing:.14em;text-transform:uppercase;margin:0 0 30px}#sum{border-bottom:1px solid var(--line);padding:6px 0 24px;margin:0 0 40px}#sum .sumhead{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--mut);margin:0 0 18px 20px}#sum .tiles{display:flex;flex-wrap:wrap;align-items:flex-end;gap:0}#sum .tile{flex:1 1 0;min-width:96px;padding:0 20px;text-align:left;position:relative}#sum .tile + .tile::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:1px;background:var(--line)}#sum .num{font-size:26px;font-weight:300;color:var(--navy);line-height:1.05;white-space:nowrap}#sum .num .u{font-size:13px;color:#9fb0bb;margin-left:3px}#sum .lab{font-size:9.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--mut);margin-top:8px;white-space:nowrap}#sum .tile.hero{min-width:168px}#sum .tile.hero .num{font-size:30px}table{width:100%;border-collapse:collapse}th{font-weight:400;text-transform:uppercase;letter-spacing:.07em;font-size:10.5px;color:#a6a6a6;text-align:right;padding:0 12px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th.l,td.l{text-align:left}td{padding:12px;font-size:14px;color:#3a3a3a;text-align:right;border-bottom:1px solid var(--line2);white-space:nowrap}tbody tr:hover{background:#fafafa}td.datum{color:#555}.note{text-align:center;color:#bdbdbd;font-size:11px;margin-top:26px;letter-spacing:.03em}';
+  return '<!doctype html>\n<!-- NOHrD Trainingsverlauf-Snapshot '+MON[m]+' '+y+' · erzeugt '+new Date().toISOString().slice(0,10)+' · aus Dashboard -->\n'+
+    '<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+
+    '<title>Nohrd | Bike – Trainingsverlauf '+MON[m]+' '+y+'</title><style>'+css+'</style></head><body>'+
+    '<div class="wrap"><div class="brand">Nohrd&nbsp;|&nbsp;Bike</div><h1>Trainingsverlauf</h1>'+
+    '<div class="mon">'+MON[m]+' '+y+'</div><div id="sum">'+monthTiles(rows,y,m)+'</div>'+
+    '<table><thead><tr>'+th+'</tr></thead><tbody>'+body+'</tbody></table>'+
+    '<div class="note">'+rows.length+' Fahrten · '+MON[m]+' '+y+' · Quelle: '+CFG.owner+'/'+CFG.repo+'</div></div></body></html>';
+}
+
+async function doArchive(){
+  const el=$("arch"), btn=$("archbtn"), st=$("archstatus");
+  const y=+el.dataset.y, m=+el.dataset.m, key=el.dataset.key, label=btn.textContent;
+  btn.disabled=true;
+  try{
+    st.textContent="Ordner wählen / prüfen …";
+    const dir=await getTrainingDir();
+    st.textContent="Fahrten des Monats laden …";
+    const rows=await fetchMonthRows(y,m);
+    const lastday=new Date(y,m,0).getDate();
+    const stamp=y+" "+pad(m)+" "+pad(lastday);
+    st.textContent="Bericht schreiben …";
+    await writeFile(dir, stamp+" Trainingsverlauf "+MON[m]+".html", new TextEncoder().encode(buildMonthReport(rows,y,m)));
+    st.textContent="Trainingsdaten sichern …";
+    let nbak=0;
+    try{
+      const sub=await dir.getDirectoryHandle("Trainingsdaten",{create:false});
+      const fl=[];
+      for await(const [name,h] of sub.entries()){ if(h.kind==="file" && /\.json$/i.test(name)){ const f=await h.getFile(); fl.push({name:"Trainingsdaten/"+name, data:new Uint8Array(await f.arrayBuffer())}); } }
+      if(fl.length){ await writeFile(dir, stamp+" Trainingsdaten Sicherung "+MON[m]+".zip", zipStore(fl)); nbak=fl.length; }
+    }catch(e){ /* kein Trainingsdaten-Unterordner → Backup übersprungen */ }
+    markArchived(key); el.style.display="none";
+    setStatus(MON[m]+" gesichert: Bericht"+(nbak?(" + "+nbak+" JSONs"):"")+" in den Training-Ordner geschrieben ✓");
+  }catch(e){
+    st.textContent="Abgebrochen/Fehler: "+((e&&e.message)||e); btn.disabled=false; btn.textContent=label;
+  }
+}
+$("archbtn").onclick=doArchive;
 
 $("more").onclick=async()=>{ windowDays+=30; await render(); };
 $("toksave").onclick=()=>{ const v=$("tok").value.trim(); if(v){ setToken(v); load(); } };
