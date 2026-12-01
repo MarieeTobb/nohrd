@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nohrd | Bike – Trainingsverlauf</title>
 <meta name="description" content="Trainingsverlauf aus dem nohrd-data-Repo – gelesen direkt aus GitHub.">
-<!-- Dashboard v1.1 – Monats-Archiv: Vormonat per Klick in den Training-Ordner sichern (Bericht + ZIP) -->
-<meta name="app-version" content="dashboard-1.1">
+<!-- Dashboard v1.2 – Monats-Archiv: Bericht + ZIP (JSONs aus dem Repo) per Klick in den Training-Ordner; ehrliche Rückmeldung, Monat erst nach beidem erledigt -->
+<meta name="app-version" content="dashboard-1.2">
 <style>
   :root{ --navy:#1F3A4D; --ink:#2b2b2b; --mut:#9a9a9a; --line:#e6e6e6; --line2:#f1f1f1; }
   html,body{background:#fff;margin:0;padding:0}
@@ -202,14 +202,15 @@ async function render(){
 const MON=["","Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"];
 const ARCH_KEY="nohrd_archived_months";
 function archivedMonths(){ try{ return JSON.parse(localStorage.getItem(ARCH_KEY)||"{}")||{}; }catch(e){ return {}; } }
-function markArchived(key){ const a=archivedMonths(); a[key]=Date.now(); try{ localStorage.setItem(ARCH_KEY,JSON.stringify(a)); }catch(e){} }
+function markArchived(key,done){ const a=archivedMonths(); a[key]={t:Date.now(),done:!!done}; try{ localStorage.setItem(ARCH_KEY,JSON.stringify(a)); }catch(e){} }
+function isArchiveDone(key){ const v=archivedMonths()[key]; return !!(v&&typeof v==="object"&&v.done===true); }
 function prevMonth(){ const d=new Date(); let pm=d.getMonth(), py=d.getFullYear(); if(pm===0){ pm=12; py--; } return {y:py,m:pm}; }
 
 function maybeShowArchiveBanner(){
   const el=$("arch"); if(!el) return; el.style.display="none";
   if(!window.showDirectoryPicker) return;                 // nur Chromium-Desktop
   const {y,m}=prevMonth(); const key=y+"-"+pad(m);
-  if(archivedMonths()[key]) return;                        // bereits gesichert
+  if(isArchiveDone(key)) return;                           // bereits vollständig gesichert (Bericht + ZIP)
   if(!allFiles.some(f=>f.name.startsWith(y+" "+pad(m)+" "))) return; // keine Fahrten im Vormonat
   $("archbtn").textContent=MON[m]+" sichern";
   el.dataset.y=y; el.dataset.m=m; el.dataset.key=key;
@@ -235,12 +236,13 @@ const CRCT=(()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n;
 function crc32(b){ let c=0xFFFFFFFF; for(let i=0;i<b.length;i++) c=CRCT[(c^b[i])&0xFF]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
 function zipStore(files){
   const enc=new TextEncoder(); const u16=n=>[n&255,(n>>8)&255]; const u32=n=>[n&255,(n>>8)&255,(n>>16)&255,(n>>24)&255];
+  const dtime=0, ddate=((2026-1980)<<9)|(12<<5)|1;   // gültiges DOS-Datum, damit Dateien nicht „1980" zeigen
   const parts=[]; const central=[]; let off=0;
   for(const f of files){
     const nm=enc.encode(f.name), crc=crc32(f.data), sz=f.data.length;
-    const lh=new Uint8Array([].concat(u32(0x04034b50),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(sz),u32(sz),u16(nm.length),u16(0)));
+    const lh=new Uint8Array([].concat(u32(0x04034b50),u16(20),u16(0),u16(0),u16(dtime),u16(ddate),u32(crc),u32(sz),u32(sz),u16(nm.length),u16(0)));
     parts.push(lh,nm,f.data);
-    central.push(new Uint8Array([].concat(u32(0x02014b50),u16(20),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(sz),u32(sz),u16(nm.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(off))),nm);
+    central.push(new Uint8Array([].concat(u32(0x02014b50),u16(20),u16(20),u16(0),u16(0),u16(dtime),u16(ddate),u32(crc),u32(sz),u32(sz),u16(nm.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(off))),nm);
     off+=lh.length+nm.length+f.data.length;
   }
   let clen=0; for(const c of central) clen+=c.length;
@@ -292,6 +294,19 @@ function buildMonthReport(rows,y,m){
     '<div class="note">'+rows.length+' Fahrten · '+MON[m]+' '+y+' · Quelle: '+CFG.owner+'/'+CFG.repo+'</div></div></body></html>';
 }
 
+/* ALLE JSONs aus dem Repo laden (Roh-Inhalt), für die ZIP-Sicherung – unabhängig von lokalen Ordnern */
+async function fetchRepoZipEntries(onProg){
+  const out=[]; let fail=0, i=0;
+  for(const f of allFiles){
+    i++; if(onProg) onProg(i, allFiles.length);
+    try{
+      const txt=await ghApi(CFG, CFG.path+"/"+f.name.split("/").map(encodeURIComponent).join("/"), true);
+      out.push({name:"Trainingsdaten/"+f.name, data:new TextEncoder().encode(txt)});
+    }catch(e){ fail++; }
+  }
+  return {entries:out, fail};
+}
+
 async function doArchive(){
   const el=$("arch"), btn=$("archbtn"), st=$("archstatus");
   const y=+el.dataset.y, m=+el.dataset.m, key=el.dataset.key, label=btn.textContent;
@@ -299,24 +314,22 @@ async function doArchive(){
   try{
     st.textContent="Ordner wählen / prüfen …";
     const dir=await getTrainingDir();
-    st.textContent="Fahrten des Monats laden …";
-    const rows=await fetchMonthRows(y,m);
     const lastday=new Date(y,m,0).getDate();
     const stamp=y+" "+pad(m)+" "+pad(lastday);
+    // 1) Monatsbericht
+    st.textContent="Fahrten des Monats laden …";
+    const rows=await fetchMonthRows(y,m);
     st.textContent="Bericht schreiben …";
     await writeFile(dir, stamp+" Trainingsverlauf "+MON[m]+".html", new TextEncoder().encode(buildMonthReport(rows,y,m)));
-    st.textContent="Trainingsdaten sichern …";
-    let nbak=0;
-    try{
-      const sub=await dir.getDirectoryHandle("Trainingsdaten",{create:false});
-      const fl=[];
-      for await(const [name,h] of sub.entries()){ if(h.kind==="file" && /\.json$/i.test(name)){ const f=await h.getFile(); fl.push({name:"Trainingsdaten/"+name, data:new Uint8Array(await f.arrayBuffer())}); } }
-      if(fl.length){ await writeFile(dir, stamp+" Trainingsdaten Sicherung "+MON[m]+".zip", zipStore(fl)); nbak=fl.length; }
-    }catch(e){ /* kein Trainingsdaten-Unterordner → Backup übersprungen */ }
-    markArchived(key); el.style.display="none";
-    setStatus(MON[m]+" gesichert: Bericht"+(nbak?(" + "+nbak+" JSONs"):"")+" in den Training-Ordner geschrieben ✓");
+    // 2) Sicherung: ALLE JSONs direkt aus dem Repo
+    const {entries,fail}=await fetchRepoZipEntries((i,n)=>{ st.textContent="JSONs aus dem Repo laden … ("+i+"/"+n+")"; });
+    if(!entries.length){ throw new Error("keine JSONs im Repo gefunden – ZIP nicht geschrieben (Bericht ist gespeichert)"); }
+    st.textContent="ZIP schreiben … ("+entries.length+" Dateien)";
+    await writeFile(dir, stamp+" Trainingsdaten Sicherung "+MON[m]+".zip", zipStore(entries));
+    markArchived(key,true); el.style.display="none";
+    setStatus(MON[m]+" gesichert: Bericht + "+entries.length+" JSONs als ZIP in den Ordner geschrieben"+(fail?(" · "+fail+" nicht lesbar"):"")+" ✓");
   }catch(e){
-    st.textContent="Abgebrochen/Fehler: "+((e&&e.message)||e); btn.disabled=false; btn.textContent=label;
+    st.textContent="Problem: "+((e&&e.message)||e)+" — Monat bleibt offen, du kannst es erneut versuchen."; btn.disabled=false; btn.textContent=label;
   }
 }
 $("archbtn").onclick=doArchive;
