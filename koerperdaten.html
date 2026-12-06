@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-  @name     Körperdaten v2.2
-  @version  2.2
+  @name     Körperdaten v2.3
+  @version  2.3
   Seite liegt öffentlich in MarieeTobb/nohrd (GitHub Pages) und enthält KEINE persönlichen Daten.
   Daten: privates Repo MarieeTobb/nohrd-data, Datei koerper/koerperdaten.json (Lesen/Schreiben per GitHub-API).
   Token: derselbe wie Live-App und Dashboard (localStorage "nohrd_gh", gleicher Origin).
@@ -78,7 +78,7 @@
     <thead><tr><th>Datum</th><th>Gewicht</th><th>Kalorien In</th><th>Kalorien Out</th><th>Bauchumfang</th></tr></thead>
     <tbody></tbody>
   </table>
-  <h2>Kalorien</h2>
+  <h2>Abnehmen</h2>
   <table id="abnehmen">
     <thead><tr><th>Datum</th><th>Gewicht</th><th>Bilanz</th><th>Aufnahme</th><th>Training</th><th>Grundverbr.</th><th>Out gesamt</th></tr></thead>
     <tbody></tbody>
@@ -140,10 +140,13 @@
     if (meas.length < 3) { tb.innerHTML = ''; note.textContent = 'Zu wenige vollständige Tage für eine Auswertung.'; return; }
     const n = meas.length, last = meas[n - 1];
 
-    // Gewichtstrend: Ausgleichsgerade durch alle Messungen
-    const mx = meas.reduce((s, m) => s + m.x, 0) / n, my = meas.reduce((s, m) => s + m.w, 0) / n;
-    const slope = meas.reduce((s, m) => s + (m.x - mx) * (m.w - my), 0) / meas.reduce((s, m) => s + (m.x - mx) ** 2, 0);
-    const anchor = my + slope * (last.x - mx);
+    // Gewichtstrend: Ausgleichsgerade durch alle Gewichtsmessungen (auch einzelne Morgenwerte ohne Aufnahme)
+    const wp = [];
+    for (let t = ab; t <= P(DATA.bis); t = addDays(t, 1)) { const r = DATA.days[ISO(t)]; if (r && r.w != null) wp.push({ t, x: diffDays(ab, t), w: r.w }); }
+    const lastW = wp[wp.length - 1], nw = wp.length;
+    const mx = wp.reduce((s, m) => s + m.x, 0) / nw, my = wp.reduce((s, m) => s + m.w, 0) / nw;
+    const slope = wp.reduce((s, m) => s + (m.x - mx) * (m.w - my), 0) / wp.reduce((s, m) => s + (m.x - mx) ** 2, 0);
+    const anchor = my + slope * (lastW.x - mx);       // Trendgewicht am Morgen des letzten Wiegetags
 
     // Kalibrierung: Faktor so, dass Ø-Bilanz / 7000 = gemessener Trend
     const mIT = meas.reduce((s, m) => s + m.i - m.o, 0) / n, mB = meas.reduce((s, m) => s + BMR(m.w), 0) / n;
@@ -163,9 +166,12 @@
     rows.forEach(r => h += row('', DM(r.t), f1(r.w), r));
     h += sep;
 
-    // Prognose ab dem Tag nach dem letzten vollständigen Tag, Start = Wert der Ausgleichsgeraden
-    let w = anchor;
-    const start = addDays(last.t, 1);
+    // Prognose: Gewicht wird morgens gemessen. Startpunkt = Trendgewicht am Morgen des letzten Wiegetags.
+    // Ist dieser Tag schon vollständig, geht seine gemessene Bilanz noch ein und die Prognose beginnt am Folgetag;
+    // steht nur das Morgengewicht, wird der Tag selbst als Durchschnittstag fortgeschrieben.
+    let w = anchor, start;
+    if (lastW.x === last.x) { w += rows[n - 1].b / KCAL_KG; start = addDays(last.t, 1); }
+    else start = lastW.t;
     for (let t = start; t <= P(DATA.prognoseBis); t = addDays(t, 1)) {
       const g = round(GV(w)), b = A.i - g - A.o;
       w += b / KCAL_KG;
@@ -185,8 +191,10 @@
       Ø-Zeile = gewichteter Durchschnitt (Halbwertszeit 7 Tage: ein Tag vor einer Woche zählt halb so viel wie der jüngste),
       damit sich echte Trends schneller in der Prognose zeigen als einzelne Ausreißer.<br>
       Prognose ab ${DM(start)} mit diesen gewichteten Werten (Aufnahme ${A.i}, Training ${A.o} kcal); Grundverbrauch sinkt mit dem Gewicht.
-      Startwert ist nicht das zuletzt gemessene Gewicht, sondern der Wert der Ausgleichsgeraden durch alle Messungen seit ${DM(ab)}
-      am ${DM(last.t)}: ${f1(anchor)} kg; so schlagen Tagesschwankungen kaum durch.
+      Gewicht wird morgens gemessen: Startwert ist das Trendgewicht am Morgen des letzten Wiegetags (${DM(lastW.t)}: ${f1(anchor)} kg),
+      also der Wert der Ausgleichsgeraden durch alle Gewichtsmessungen seit ${DM(ab)} – so schlagen Tagesschwankungen kaum durch.
+      ${lastW.x === last.x ? 'Dieser Tag ist vollständig erfasst; seine Bilanz geht noch ein, die Prognose beginnt am Folgetag.' : 'Für diesen Tag steht nur das Morgengewicht; er wird als Durchschnittstag fortgeschrieben.'}
+      Gewicht in den Prognosezeilen = erwartetes Gewicht am Morgen danach.
       Projiziertes Gewicht ${DM(P(DATA.prognoseBis))}: ${f1(Math.round(w * 10) / 10)} kg. Reine Fortschreibung – reale Abnahme flacht durch Stoffwechsel-Anpassung weiter ab.`;
   }
 
