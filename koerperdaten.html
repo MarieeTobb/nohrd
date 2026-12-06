@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-  @name     Körperdaten v2.0
-  @version  2.0
+  @name     Körperdaten v2.1
+  @version  2.1
   Seite liegt öffentlich in MarieeTobb/nohrd (GitHub Pages) und enthält KEINE persönlichen Daten.
   Daten: privates Repo MarieeTobb/nohrd-data, Datei koerper/koerperdaten.json (Lesen/Schreiben per GitHub-API).
   Token: derselbe wie Live-App und Dashboard (localStorage "nohrd_gh", gleicher Origin).
@@ -35,11 +35,15 @@
   details.note > summary::before { content:"▸ "; }
   details.note[open] > summary::before { content:"▾ "; }
   .notebody { margin-top:8px; line-height:1.6; }
-  #editBtn { position:absolute; top:10px; right:0; font-family:system-ui, sans-serif; font-size:12px; color:#666; background:transparent;
+  header.top { position:sticky; top:0; z-index:5; background:#fbfaf7; padding:14px 0 6px; margin:-14px 0 14px; border-bottom:1px solid transparent; }
+  header.top.stuck { border-bottom-color:#e4dfd4; box-shadow:0 6px 10px -8px rgba(0,0,0,.18); }
+  header.top h1 { margin:0; }
+  #editBtn, #exportBtn { position:absolute; top:24px; right:0; font-family:system-ui, sans-serif; font-size:12px; color:#666; background:transparent;
              border:1px solid #cfc9bc; border-radius:4px; padding:4px 12px; cursor:pointer; letter-spacing:.3px; }
-  #editBtn:hover { background:#f4f1ea; }
+  #exportBtn { right:auto; left:0; }
+  #editBtn:hover, #exportBtn:hover { background:#f4f1ea; }
   #editBtn.dirty { color:#fff; background:#a0522d; border-color:#a0522d; }
-  #editHint { position:absolute; top:40px; right:0; font-family:system-ui, sans-serif; font-size:11px; color:#a0522d; }
+  #editHint { position:absolute; top:54px; right:0; font-family:system-ui, sans-serif; font-size:11px; color:#a0522d; }
   body.editing #koerper td.edit { outline:1px dashed #d8d1c2; outline-offset:-3px; cursor:text; }
   body.editing #koerper td.edit:focus { outline:1.5px solid #a0522d; background:#fff; color:#222; }
   td.changed { background:#fbf1e6; }
@@ -47,16 +51,19 @@
   .panel p { color:#777; font-size:13px; margin:0 0 14px; line-height:1.5; }
   .panel input[type=password] { width:100%; box-sizing:border-box; padding:9px 12px; font-size:13px; border:1px solid #ccc; font-family:monospace; }
   .panel button { margin-top:12px; padding:7px 20px; background:#a0522d; color:#fff; border:0; font-size:12px; letter-spacing:.3px; cursor:pointer; border-radius:4px; }
-  #status { text-align:center; font-family:system-ui, sans-serif; font-size:12px; color:#8a8a8a; min-height:16px; margin:-10px 0 8px; }
+  #status { text-align:center; font-family:system-ui, sans-serif; font-size:12px; color:#8a8a8a; min-height:16px; margin:4px 0 0; }
   #status.err { color:#b03a2e; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <button id="editBtn" type="button">Bearbeiten</button>
-  <div id="editHint"></div>
-  <h1>Körperdaten 2026</h1>
-  <div id="status"></div>
+  <header class="top">
+    <button id="exportBtn" type="button" title="Alle Daten als eigenständige HTML-Datei auf die Festplatte schreiben">Export</button>
+    <button id="editBtn" type="button">Bearbeiten</button>
+    <div id="editHint"></div>
+    <h1>Körperdaten 2026</h1>
+    <div id="status"></div>
+  </header>
   <div id="tp" class="panel">
     <p>GitHub-Token mit Schreibzugriff auf <b>nohrd-data</b> eingeben.<br>Derselbe fine-grained Token wie in der Live-App.</p>
     <input id="tok" type="password" spellcheck="false" placeholder="github_pat_…" autocomplete="off">
@@ -311,7 +318,7 @@
       if (e.status === 401 || e.status === 403) document.getElementById('tp').style.display = 'block';
       return;
     }
-    renderKoerper(); renderAbnehmen(); btn.style.display = '';
+    renderKoerper(); renderAbnehmen(); btn.style.display = ''; document.getElementById('exportBtn').style.display = '';
     try {
       const neu = await syncNohrd();
       if (neu.length) { renderKoerper(); renderAbnehmen(); markChanged(neu); setDirty(true);
@@ -327,7 +334,7 @@
     if (!j || !j.days) { setStatus('In der Datei wurden keine Körperdaten gefunden.', true); return; }
     DATA = j; dataSha = null;
     document.getElementById('imp').style.display = 'none';
-    renderKoerper(); renderAbnehmen(); btn.style.display = '';
+    renderKoerper(); renderAbnehmen(); btn.style.display = ''; document.getElementById('exportBtn').style.display = '';
     try { const neu = await syncNohrd(); renderKoerper(); renderAbnehmen(); markChanged(neu); } catch (err) {}
     setDirty(true); setStatus('Importiert – mit „Speichern“ ins Repo schreiben');
   });
@@ -366,7 +373,47 @@
   document.getElementById('toksave').onclick = () => { const v = document.getElementById('tok').value.trim(); if (v) { setToken(v); load(); } };
   document.getElementById('tok').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('toksave').click(); });
 
-  btn.style.display = 'none';
+  // ---------- Export: eigenständige HTML mit allen Daten (Stand wie angezeigt) ----------
+  const MON = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  function exportName() {
+    const v = P(DATA.von), b = P(DATA.bis), mon = [];
+    for (let y = v.getUTCFullYear(), m = v.getUTCMonth(); y < b.getUTCFullYear() || (y === b.getUTCFullYear() && m <= b.getUTCMonth()); m === 11 ? (m = 0, y++) : m++) mon.push(MON[m]);
+    return `${DATA.bis.replace(/-/g, ' ')} Koerperdaten ${mon.join(' ')}.html`;
+  }
+  function exportHtml() {
+    const c = document.documentElement.cloneNode(true);
+    c.querySelectorAll('script, #exportBtn, #editBtn, #editHint, #status, .panel').forEach(e => e.remove());
+    c.querySelector('body').classList.remove('editing');
+    c.querySelectorAll('[contenteditable]').forEach(e => e.removeAttribute('contenteditable'));
+    c.querySelectorAll('.changed').forEach(e => e.classList.remove('changed'));
+    c.querySelector('details.note').removeAttribute('open');
+    const d = document.createElement('script'); d.id = 'daten'; d.type = 'application/json';
+    d.textContent = '\n' + JSON.stringify(DATA, null, 1) + '\n';
+    c.querySelector('body').appendChild(d);
+    const stand = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' });
+    return '<!DOCTYPE html>\n<!-- Export aus https://marieetobb.github.io/nohrd/koerperdaten.html · Stand ' + stand +
+      ' · statische Ansicht; der Block <script id="daten"> enthält alle Rohdaten (auf der Seite wieder importierbar) -->\n' + c.outerHTML;
+  }
+  document.getElementById('exportBtn').addEventListener('click', async () => {
+    if (!DATA) return;
+    const html = exportHtml(), name = exportName();
+    if (window.showSaveFilePicker) {
+      try {
+        const h = await showSaveFilePicker({ id: 'koerperdaten-export', suggestedName: name, types: [{ description: 'HTML', accept: { 'text/html': ['.html'] } }] });
+        const w = await h.createWritable(); await w.write(html); await w.close();
+        setStatus('Exportiert: ' + h.name); setTimeout(() => { if (/^Exportiert/.test(statusEl.textContent)) setStatus(''); }, 4000);
+        return;
+      } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' })); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  // Schatten unter der fixierten Kopfzeile, sobald gescrollt wird
+  const topBar = document.querySelector('header.top');
+  addEventListener('scroll', () => topBar.classList.toggle('stuck', scrollY > 4), { passive: true });
+
+  btn.style.display = 'none'; document.getElementById('exportBtn').style.display = 'none';
   load();
 })();
 </script>
