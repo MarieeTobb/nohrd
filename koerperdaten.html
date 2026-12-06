@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<!--
+  @name     Körperdaten v2.0
+  @version  2.0
+  Seite liegt öffentlich in MarieeTobb/nohrd (GitHub Pages) und enthält KEINE persönlichen Daten.
+  Daten: privates Repo MarieeTobb/nohrd-data, Datei koerper/koerperdaten.json (Lesen/Schreiben per GitHub-API).
+  Token: derselbe wie Live-App und Dashboard (localStorage "nohrd_gh", gleicher Origin).
+  Kalorien Out wird beim Öffnen und beim Speichern aus nohrd-data/data (Fahrten) aktualisiert.
+-->
+<html lang="de"><head>
+<meta charset="utf-8">
+<title>Körperdaten 2026</title>
+<meta name="robots" content="noindex">
+<style>
+  body { font-family: Georgia, "Times New Roman", serif; background:#fbfaf7; color:#222; margin:0; padding:34px 24px 54px; }
+  h1 { text-align:center; font-weight:normal; font-size:34px; margin:0 0 20px; letter-spacing:2px; }
+  h2 { text-align:center; font-weight:normal; font-style:italic; font-size:34px; margin:40px 0 20px; }
+  .wrap { max-width:860px; margin:0 auto; position:relative; }
+  table { width:100%; border-collapse:collapse; font-size:15px; margin-top:6px; }
+  thead th { font-family:system-ui, sans-serif; font-weight:600; font-size:12px; letter-spacing:.3px; color:#555; text-align:right; padding:0 12px 9px; border-bottom:1.5px solid #cfc9bc; }
+  thead th:first-child { text-align:left; }
+  tbody td { padding:6px 12px; border-bottom:1px solid #ece8df; }
+  td.d { font-family:system-ui, sans-serif; color:#444; white-space:nowrap; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  td.empty { color:#c4bfb4; }
+  td.bil { font-weight:600; color:#a0522d; }
+  tbody tr:hover td { background:#f4f1ea; }
+  tr.avg td { border-top:1.5px solid #cfc9bc; border-bottom:1.5px solid #cfc9bc; font-weight:600; background:#f6f3ec; }
+  tr.sep td { font-family:system-ui, sans-serif; font-size:11.5px; color:#8a8a8a; text-align:center; padding:14px 12px; letter-spacing:.3px; }
+  tr.proj td { color:#9a9488; font-style:italic; }
+  tr.proj td.bil { color:#c08a5e; }
+  details.note { max-width:860px; margin:18px auto 0; font-family:system-ui, sans-serif; font-size:11.5px; color:#999; }
+  details.note > summary { cursor:pointer; color:#8a8a8a; font-size:12px; list-style:none; display:inline-block; }
+  details.note > summary::-webkit-details-marker { display:none; }
+  details.note > summary::before { content:"▸ "; }
+  details.note[open] > summary::before { content:"▾ "; }
+  .notebody { margin-top:8px; line-height:1.6; }
+  #editBtn { position:absolute; top:10px; right:0; font-family:system-ui, sans-serif; font-size:12px; color:#666; background:transparent;
+             border:1px solid #cfc9bc; border-radius:4px; padding:4px 12px; cursor:pointer; letter-spacing:.3px; }
+  #editBtn:hover { background:#f4f1ea; }
+  #editBtn.dirty { color:#fff; background:#a0522d; border-color:#a0522d; }
+  #editHint { position:absolute; top:40px; right:0; font-family:system-ui, sans-serif; font-size:11px; color:#a0522d; }
+  body.editing #koerper td.edit { outline:1px dashed #d8d1c2; outline-offset:-3px; cursor:text; }
+  body.editing #koerper td.edit:focus { outline:1.5px solid #a0522d; background:#fff; color:#222; }
+  td.changed { background:#fbf1e6; }
+  .panel { max-width:560px; margin:10px auto 24px; border:1px solid #cfc9bc; padding:20px 24px; text-align:center; font-family:system-ui, sans-serif; display:none; }
+  .panel p { color:#777; font-size:13px; margin:0 0 14px; line-height:1.5; }
+  .panel input[type=password] { width:100%; box-sizing:border-box; padding:9px 12px; font-size:13px; border:1px solid #ccc; font-family:monospace; }
+  .panel button { margin-top:12px; padding:7px 20px; background:#a0522d; color:#fff; border:0; font-size:12px; letter-spacing:.3px; cursor:pointer; border-radius:4px; }
+  #status { text-align:center; font-family:system-ui, sans-serif; font-size:12px; color:#8a8a8a; min-height:16px; margin:-10px 0 8px; }
+  #status.err { color:#b03a2e; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <button id="editBtn" type="button">Bearbeiten</button>
+  <div id="editHint"></div>
+  <h1>Körperdaten 2026</h1>
+  <div id="status"></div>
+  <div id="tp" class="panel">
+    <p>GitHub-Token mit Schreibzugriff auf <b>nohrd-data</b> eingeben.<br>Derselbe fine-grained Token wie in der Live-App.</p>
+    <input id="tok" type="password" spellcheck="false" placeholder="github_pat_…" autocomplete="off">
+    <div><button id="toksave" type="button">Speichern &amp; laden</button></div>
+  </div>
+  <div id="imp" class="panel">
+    <p>Im Repo liegen noch keine Körperdaten (<b>koerper/koerperdaten.json</b>).<br>
+       Einmalig die bisherige lokale HTML-Datei auswählen – die Daten werden daraus übernommen und ins private Repo gespeichert.</p>
+    <input id="impfile" type="file" accept=".html,.htm,.json">
+  </div>
+  <table id="koerper">
+    <thead><tr><th>Datum</th><th>Gewicht</th><th>Kalorien In</th><th>Kalorien Out</th><th>Bauchumfang</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <h2>Abnehmen</h2>
+  <table id="abnehmen">
+    <thead><tr><th>Datum</th><th>Gewicht</th><th>Bilanz</th><th>Aufnahme</th><th>Training</th><th>Grundverbr.</th><th>Out gesamt</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <details class="note">
+    <summary>Erklärungen</summary>
+    <div class="notebody"></div>
+  </details>
+</div>
+
+<script>
+(function () {
+  let DATA = null;
+  const KEYS = ['w', 'i', 'o', 'b'];              // Gewicht, Kalorien In, Kalorien Out, Bauchumfang
+  const KCAL_KG = 7000, HALBWERT = 7;
+  const BMR = w => 10 * w + 809;                  // Mifflin (175 cm, 58 J.)
+
+  // ---------- Datum ----------
+  const P = s => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+  const ISO = t => t.toISOString().slice(0, 10);
+  const DM = t => String(t.getUTCDate()).padStart(2, '0') + '.' + String(t.getUTCMonth() + 1).padStart(2, '0') + '.';
+  const addDays = (t, n) => new Date(t.getTime() + n * 864e5);
+  const diffDays = (a, b) => Math.round((b - a) / 864e5);
+
+  // ---------- Zahlen ----------
+  const round = x => Math.round(x);
+  const f1 = x => x.toFixed(1).replace('.', ',');
+  const fmt = (k, v) => v == null ? '–' : (k === 'w' ? f1(v) : String(v));
+  const parse = (k, s) => {
+    s = s.trim().replace(/\s/g, '');
+    if (s === '' || s === '–' || s === '-') return null;
+    const v = Number(s.replace(',', '.'));
+    if (!isFinite(v)) return undefined;
+    return k === 'w' ? Math.round(v * 10) / 10 : Math.round(v);
+  };
+  const td = (txt, cls) => `<td class="${cls}">${txt}</td>`;
+
+  // ---------- Körperdaten ----------
+  function renderKoerper() {
+    let h = '';
+    for (let t = P(DATA.von); t <= P(DATA.bis); t = addDays(t, 1)) {
+      const k = ISO(t), r = DATA.days[k] || {};
+      h += `<tr data-day="${k}"><td class="d">${DM(t)}</td>` +
+        KEYS.map(key => `<td class="num edit${r[key] == null ? ' empty' : ''}" data-key="${key}">${fmt(key, r[key])}</td>`).join('') + '</tr>';
+    }
+    document.querySelector('#koerper tbody').innerHTML = h;
+  }
+
+  // ---------- Abnehmen ----------
+  function renderAbnehmen() {
+    const ab = P(DATA.abnehmenAb);
+    // vollständige Tage: Gewicht und Aufnahme vorhanden; fehlendes Training = 0
+    const meas = [];
+    for (let t = ab; t <= P(DATA.bis); t = addDays(t, 1)) {
+      const r = DATA.days[ISO(t)];
+      if (r && r.w != null && r.i != null) meas.push({ t, x: diffDays(ab, t), w: r.w, i: r.i, o: r.o == null ? 0 : r.o, ohneTraining: r.o == null });
+    }
+    const tb = document.querySelector('#abnehmen tbody'), note = document.querySelector('.notebody');
+    if (meas.length < 3) { tb.innerHTML = ''; note.textContent = 'Zu wenige vollständige Tage für eine Auswertung.'; return; }
+    const n = meas.length, last = meas[n - 1];
+
+    // Gewichtstrend: Ausgleichsgerade durch alle Messungen
+    const mx = meas.reduce((s, m) => s + m.x, 0) / n, my = meas.reduce((s, m) => s + m.w, 0) / n;
+    const slope = meas.reduce((s, m) => s + (m.x - mx) * (m.w - my), 0) / meas.reduce((s, m) => s + (m.x - mx) ** 2, 0);
+    const anchor = my + slope * (last.x - mx);
+
+    // Kalibrierung: Faktor so, dass Ø-Bilanz / 7000 = gemessener Trend
+    const mIT = meas.reduce((s, m) => s + m.i - m.o, 0) / n, mB = meas.reduce((s, m) => s + BMR(m.w), 0) / n;
+    const PAL = (mIT - slope * KCAL_KG) / mB;
+    const GV = w => PAL * BMR(w);
+
+    const rows = meas.map(m => { const g = round(GV(m.w)); return { t: m.t, x: m.x, w: m.w, b: m.i - g - m.o, i: m.i, o: m.o, g, og: g + m.o }; });
+
+    // gewichteter Durchschnitt, Halbwertszeit 7 Tage
+    const wts = rows.map(r => 0.5 ** ((last.x - r.x) / HALBWERT)), sw = wts.reduce((a, b) => a + b, 0);
+    const avg = k => round(rows.reduce((s, r, j) => s + wts[j] * r[k], 0) / sw);
+    const A = { b: avg('b'), i: avg('i'), o: avg('o'), g: avg('g'), og: avg('og') };
+
+    const row = (cls, d, w, r) => `<tr${cls ? ` class="${cls}"` : ''}>${td(d, 'd')}${td(w, 'num')}${td(r.b, 'num bil')}${td(r.i, 'num')}${td(r.o, 'num')}${td(r.g, 'num')}${td(r.og, 'num')}</tr>`;
+    const sep = '<tr class="sep"><td colspan="7"><br></td></tr>';
+    let h = row('avg', `Ø gew. ${DM(ab)}–${DM(last.t)}`, '–', A) + sep;
+    rows.forEach(r => h += row('', DM(r.t), f1(r.w), r));
+    h += sep;
+
+    // Prognose ab dem Tag nach dem letzten vollständigen Tag, Start = Wert der Ausgleichsgeraden
+    let w = anchor;
+    const start = addDays(last.t, 1);
+    for (let t = start; t <= P(DATA.prognoseBis); t = addDays(t, 1)) {
+      const g = round(GV(w)), b = A.i - g - A.o;
+      w += b / KCAL_KG;
+      h += row('proj', DM(t), f1(Math.round(w * 10) / 10), { b, i: A.i, o: A.o, g, og: g + A.o });
+    }
+    tb.innerHTML = h;
+
+    const ohne = meas.filter(m => m.ohneTraining).map(m => DM(m.t));
+    const c2 = x => x.toFixed(2).replace('.', ',');
+    note.innerHTML = `
+      Bilanz = Aufnahme − (Grundverbrauch + Training); negativ = Defizit; 1 kg = 7000 kcal. Werte ${DM(ab)}–${DM(last.t)} aus Messdaten
+      (Aufnahme aus fddb, Training aus den NOHrD-Aufzeichnungen${ohne.length ? '; ' + ohne.join(', ') + ' ohne Aufzeichnung = 0 kcal' : ''}).
+      Ausgewertet werden Tage mit Gewicht und Aufnahme.<br>
+      Grundverbrauch = ${c2(PAL)} × BMR (Mifflin: 10 × kg + 809). Der Faktor ist an die reale Abnahme kalibriert:
+      so gewählt, dass die Ø-Bilanz genau dem gemessenen Gewichtstrend von ${c2(slope * 7)} kg/Woche entspricht
+      (vorher pauschal 1,33). Er fängt damit auch Messfehler bei Aufnahme und Training ab und wird bei jeder Änderung neu berechnet.<br>
+      Ø-Zeile = gewichteter Durchschnitt (Halbwertszeit 7 Tage: ein Tag vor einer Woche zählt halb so viel wie der jüngste),
+      damit sich echte Trends schneller in der Prognose zeigen als einzelne Ausreißer.<br>
+      Prognose ab ${DM(start)} mit diesen gewichteten Werten (Aufnahme ${A.i}, Training ${A.o} kcal); Grundverbrauch sinkt mit dem Gewicht.
+      Startwert ist nicht das zuletzt gemessene Gewicht, sondern der Wert der Ausgleichsgeraden durch alle Messungen seit ${DM(ab)}
+      am ${DM(last.t)}: ${f1(anchor)} kg; so schlagen Tagesschwankungen kaum durch.
+      Projiziertes Gewicht ${DM(P(DATA.prognoseBis))}: ${f1(Math.round(w * 10) / 10)} kg. Reine Fortschreibung – reale Abnahme flacht durch Stoffwechsel-Anpassung weiter ab.`;
+  }
+
+  // ---------- Bearbeiten / Speichern ----------
+  const btn = document.getElementById('editBtn'), hint = document.getElementById('editHint');
+  let editing = false, dirty = false;
+
+  function setEditing(on) {
+    editing = on;
+    document.body.classList.toggle('editing', on);
+    document.querySelectorAll('#koerper td.edit').forEach(c => { if (on) c.setAttribute('contenteditable', 'true'); else c.removeAttribute('contenteditable'); });
+  }
+  function setDirty(on) {
+    dirty = on;
+    btn.textContent = on ? 'Speichern' : (editing ? 'Fertig' : 'Bearbeiten');
+    btn.classList.toggle('dirty', on);
+  }
+
+  function commitCell(c) {
+    const k = c.parentElement.dataset.day, key = c.dataset.key;
+    const v = parse(key, c.textContent);
+    const r = DATA.days[k] || {};
+    if (v === undefined) { c.textContent = fmt(key, r[key]); hint.textContent = 'Ungültige Zahl – Wert zurückgesetzt'; return; }
+    hint.textContent = '';
+    const alt = r[key] == null ? null : r[key];
+    c.textContent = fmt(key, v);
+    c.classList.toggle('empty', v == null);
+    if (v === alt) return;
+    if (v == null) delete r[key]; else r[key] = v;
+    if (key === 'o') r.oManuell = true;      // Handeintrag: wird von NOHrD nicht überschrieben
+    if (Object.keys(r).length) DATA.days[k] = r; else delete DATA.days[k];
+    c.classList.add('changed');
+    setDirty(true);
+    renderAbnehmen();
+  }
+
+  const tbK = document.querySelector('#koerper tbody');
+  tbK.addEventListener('focusout', e => { if (editing && e.target.matches('td.edit')) commitCell(e.target); });
+  tbK.addEventListener('keydown', e => {
+    if (!editing || !e.target.matches('td.edit')) return;
+    if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+    if (e.key === 'Escape') { const r = DATA.days[e.target.parentElement.dataset.day] || {}; e.target.textContent = fmt(e.target.dataset.key, r[e.target.dataset.key]); e.target.blur(); }
+  });
+  tbK.addEventListener('focusin', e => { if (editing && e.target.matches('td.edit')) { const s = getSelection(), rg = document.createRange(); rg.selectNodeContents(e.target); s.removeAllRanges(); s.addRange(rg); } });
+
+  // ---------- GitHub ----------
+  const DEF = { owner: 'MarieeTobb', repo: 'nohrd-data', branch: 'main', path: 'data' };
+  const DATA_FILE = 'koerper/koerperdaten.json';
+  function getCfg() {
+    let g = {}; try { g = JSON.parse(localStorage.getItem('nohrd_gh') || '{}') || {}; } catch (e) {}
+    return { owner: g.owner || DEF.owner, repo: g.repo || DEF.repo, branch: g.branch || DEF.branch, path: g.path || DEF.path, token: g.token || '' };
+  }
+  function setToken(t) {
+    let g = {}; try { g = JSON.parse(localStorage.getItem('nohrd_gh') || '{}') || {}; } catch (e) {}
+    g.owner = g.owner || DEF.owner; g.repo = g.repo || DEF.repo; g.branch = g.branch || DEF.branch; g.path = g.path || DEF.path; g.token = (t || '').trim();
+    try { localStorage.setItem('nohrd_gh', JSON.stringify(g)); } catch (e) {}
+  }
+  const enc = p => p.split('/').map(encodeURIComponent).join('/');
+  async function gh(cfg, path, opt = {}) {
+    const url = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${enc(path)}` + (opt.method ? '' : '?ref=' + encodeURIComponent(cfg.branch));
+    const r = await fetch(url, { method: opt.method || 'GET', cache: 'no-store',
+      headers: { 'Authorization': 'Bearer ' + cfg.token, 'Accept': opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', ...(opt.body ? { 'Content-Type': 'application/json' } : {}) },
+      body: opt.body ? JSON.stringify(opt.body) : undefined });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) {} const err = new Error('HTTP ' + r.status + (m ? ' ' + m : '')); err.status = r.status; throw err; }
+    return opt.raw ? r.text() : r.json();
+  }
+  const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, '')), c => c.charCodeAt(0)));
+  const b64enc = s => { const b = new TextEncoder().encode(s); let x = ''; for (let i = 0; i < b.length; i += 0x8000) x += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(x); };
+
+  const statusEl = document.getElementById('status');
+  const setStatus = (t, err) => { statusEl.textContent = t || ''; statusEl.className = err ? 'err' : ''; };
+  let CFG = null, dataSha = null;
+
+  // ---------- NOHrD-Fahrten → Kalorien Out ----------
+  // nutzt den Fahrten-Cache des Dashboards mit (gleiches Format), damit jede Fahrt nur einmal geladen wird
+  const CACHE_KEY = 'nohrd_dash_cache_v1';
+  const loadCache = () => { try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}') || {}; } catch (e) { return {}; } };
+  const saveCache = c => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(c)); } catch (e) {} };
+  const WDN = { Sun: 'So', Mon: 'Mo', Tue: 'Di', Wed: 'Mi', Thu: 'Do', Fri: 'Fr', Sat: 'Sa' };
+  function rowFrom(j) {                      // identisch zum Dashboard
+    const s = j.summary || {}, dt = new Date(j.started_iso || j.ended_iso);
+    const dstr = dt.toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+    const wd = dt.toLocaleString('en-US', { timeZone: 'Europe/Berlin', weekday: 'short' });
+    return { ts: dt.getTime(), datum: dstr, tag: WDN[wd] || wd, min: (s.duration_s || 0) / 60, km: (s.road_distance_m || 0) / 1000,
+      kmh: s.avg_road_kmh, maxkmh: s.max_road_kmh, avgW: s.avg_power, maxW: s.max_power, avgC: s.avg_cadence, maxC: s.max_cadence, res: s.avg_resistance_pct, kcal: s.kcal };
+  }
+  async function syncNohrd() {
+    const files = await gh(CFG, CFG.path);
+    const cache = loadCache(), sums = {};
+    let n = 0;
+    for (const f of (Array.isArray(files) ? files : [])) {
+      const m = f.name.match(/^(\d{4}) (\d{2}) (\d{2}) \d{2}-\d{2}.*\.json$/i);
+      if (!m) continue;
+      const day = `${m[1]}-${m[2]}-${m[3]}`;
+      if (day < DATA.von || day > DATA.bis) continue;
+      let row = cache[f.name] && cache[f.name].sha === f.sha ? cache[f.name].row : null;
+      if (!row) {
+        setStatus('NOHrD: lade Fahrten … (' + (++n) + ')');
+        try { row = rowFrom(JSON.parse(await gh(CFG, CFG.path + '/' + f.name, { raw: true }))); cache[f.name] = { sha: f.sha, row }; saveCache(cache); }
+        catch (e) { continue; }
+      }
+      sums[day] = (sums[day] || 0) + (row.kcal || 0);
+    }
+    const geaendert = [];
+    for (const [day, kcal] of Object.entries(sums)) {
+      const r = DATA.days[day] || {};
+      if (r.oManuell) continue;              // Handeintrag hat Vorrang
+      const v = Math.round(kcal);
+      if (r.o !== v) { r.o = v; DATA.days[day] = r; geaendert.push(day); }
+    }
+    return geaendert;
+  }
+
+  // ---------- Laden / Import / Speichern ----------
+  function markChanged(days) {
+    days.forEach(d => { const c = document.querySelector(`#koerper tr[data-day="${d}"] td[data-key="o"]`); if (c) c.classList.add('changed'); });
+  }
+  async function load() {
+    document.getElementById('tp').style.display = 'none';
+    CFG = getCfg();
+    if (!CFG.token) { setStatus('Kein Token gespeichert.', true); document.getElementById('tp').style.display = 'block'; return; }
+    setStatus('lädt Körperdaten …');
+    try {
+      const f = await gh(CFG, DATA_FILE);
+      DATA = JSON.parse(b64dec(f.content)); dataSha = f.sha;
+    } catch (e) {
+      if (e.status === 404) { setStatus(''); document.getElementById('imp').style.display = 'block'; return; }
+      setStatus('Fehler: ' + e.message, true);
+      if (e.status === 401 || e.status === 403) document.getElementById('tp').style.display = 'block';
+      return;
+    }
+    renderKoerper(); renderAbnehmen(); btn.style.display = '';
+    try {
+      const neu = await syncNohrd();
+      if (neu.length) { renderKoerper(); renderAbnehmen(); markChanged(neu); setDirty(true);
+        setStatus('NOHrD: ' + neu.length + ' Wert' + (neu.length > 1 ? 'e' : '') + ' bei Kalorien Out aktualisiert (' + neu.map(d => DM(P(d))).join(' ') + ') – noch nicht gespeichert'); }
+      else setStatus('');
+    } catch (e) { setStatus('NOHrD-Fahrten nicht lesbar: ' + e.message, true); }
+  }
+  document.getElementById('impfile').addEventListener('change', async e => {
+    const file = e.target.files[0]; if (!file) return;
+    const txt = await file.text();
+    let j = null;
+    try { const m = txt.match(/<script id="daten" type="application\/json">([\s\S]*?)<\/script>/); j = JSON.parse(m ? m[1] : txt); } catch (err) {}
+    if (!j || !j.days) { setStatus('In der Datei wurden keine Körperdaten gefunden.', true); return; }
+    DATA = j; dataSha = null;
+    document.getElementById('imp').style.display = 'none';
+    renderKoerper(); renderAbnehmen(); btn.style.display = '';
+    try { const neu = await syncNohrd(); renderKoerper(); renderAbnehmen(); markChanged(neu); } catch (err) {}
+    setDirty(true); setStatus('Importiert – mit „Speichern“ ins Repo schreiben');
+  });
+  async function save() {
+    try {
+      const neu = await syncNohrd();
+      if (neu.length) { renderKoerper(); renderAbnehmen(); markChanged(neu); }
+      setStatus('speichert …');
+      DATA.days = Object.fromEntries(Object.entries(DATA.days).sort());
+      const body = { message: 'Körperdaten: Update ' + new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' }),
+                     content: b64enc(JSON.stringify(DATA, null, 1) + '\n'), branch: CFG.branch };
+      if (dataSha) body.sha = dataSha;
+      const r = await gh(CFG, DATA_FILE, { method: 'PUT', body });
+      dataSha = r.content.sha;
+      setStatus('Gespeichert' + (neu.length ? ' · NOHrD: ' + neu.length + ' Wert(e) aktualisiert' : ''));
+      setTimeout(() => { if (/^Gespeichert/.test(statusEl.textContent)) setStatus(''); }, 4000);
+      return true;
+    } catch (e) {
+      if (e.status === 409 || e.status === 422) setStatus('Die Daten wurden inzwischen woanders geändert – bitte Seite neu laden (Änderungen notieren).', true);
+      else setStatus('Speichern fehlgeschlagen: ' + e.message, true);
+      return false;
+    }
+  }
+
+  btn.addEventListener('mousedown', e => e.preventDefault());
+  btn.addEventListener('click', async () => {
+    if (document.activeElement && document.activeElement.matches('td.edit')) document.activeElement.blur();
+    if (dirty) {
+      if (await save()) { setEditing(false); setDirty(false); hint.textContent = ''; document.querySelectorAll('.changed').forEach(c => c.classList.remove('changed')); }
+      return;
+    }
+    if (!editing) { setEditing(true); setDirty(false); hint.textContent = 'Felder anklicken und ändern · Enter übernimmt, Esc verwirft'; return; }
+    setEditing(false); setDirty(false); hint.textContent = '';
+  });
+  window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  document.getElementById('toksave').onclick = () => { const v = document.getElementById('tok').value.trim(); if (v) { setToken(v); load(); } };
+  document.getElementById('tok').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('toksave').click(); });
+
+  btn.style.display = 'none';
+  load();
+})();
+</script>
+</body></html>
