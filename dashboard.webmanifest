@@ -1,0 +1,15 @@
+{
+  "id": "trainingsverlauf",
+  "name": "Nohrd | Bike – Trainingsverlauf",
+  "short_name": "Training",
+  "description": "Trainingsverlauf aus dem nohrd-data-Repo.",
+  "start_url": "dashboard.html",
+  "scope": "dashboard.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1F3A4D",
+  "icons": [
+    { "src": "icon-rad-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-rad-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

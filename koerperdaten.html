@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-  @name     Körperdaten v2.4
-  @version  2.4
+  @name     Körperdaten v2.5
+  @version  2.5
   Seite liegt öffentlich in MarieeTobb/nohrd (GitHub Pages) und enthält KEINE persönlichen Daten.
   Daten: privates Repo MarieeTobb/nohrd-data, Datei koerper/koerperdaten.json (Lesen/Schreiben per GitHub-API).
   Token: derselbe wie Live-App und Dashboard (localStorage "nohrd_gh", gleicher Origin).
@@ -9,6 +9,11 @@
 -->
 <html lang="de"><head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#a0522d">
+<link rel="manifest" href="koerperdaten.webmanifest">
+<link rel="icon" href="icon-waage-192.png">
+<link rel="apple-touch-icon" href="icon-waage-192.png">
 <title>Körperdaten 2026</title>
 <meta name="robots" content="noindex">
 <style>
@@ -48,6 +53,26 @@
   body.editing #koerper td.edit { outline:1px dashed #d8d1c2; outline-offset:-3px; cursor:text; }
   body.editing #koerper td.edit:focus { outline:1.5px solid #a0522d; background:#fff; color:#222; }
   td.changed { background:#fbf1e6; }
+  .sm { display:none; }
+  @media (max-width: 640px) {
+    body { padding:14px 8px 40px; }
+    .lg { display:none; } .sm { display:inline; }
+    header.top { padding:10px 0 8px; margin:-14px 0 10px; }
+    header.top h1 { font-size:20px; letter-spacing:.5px; line-height:44px; }
+    #editBtn, #exportBtn { top:10px; font-size:13px; min-height:44px; min-width:72px; padding:0 10px; border-radius:8px; }
+    #editHint { position:static; text-align:center; margin-top:4px; }
+    h2 { font-size:20px; letter-spacing:.5px; margin:28px 0 12px; }
+    table { font-size:14px; }
+    thead th { font-size:11px; padding:0 4px 7px; letter-spacing:0; }
+    tbody td { padding:8px 4px; }
+    td.d { font-size:13px; }
+    tr.avg td.d { white-space:normal; font-size:11.5px; line-height:1.25; }
+    #abnehmen { font-size:13px; }
+    #abnehmen tbody td { padding:7px 3px; }
+    details.note { font-size:12.5px; padding:0 4px; }
+    details.note > summary { font-size:14px; padding:8px 0; }
+  }
+
   .panel { max-width:560px; margin:10px auto 24px; border:1px solid #cfc9bc; padding:20px 24px; text-align:center; font-family:system-ui, sans-serif; display:none; }
   .panel p { color:#777; font-size:13px; margin:0 0 14px; line-height:1.5; }
   .panel input[type=password] { width:100%; box-sizing:border-box; padding:9px 12px; font-size:13px; border:1px solid #ccc; font-family:monospace; }
@@ -76,12 +101,12 @@
     <input id="impfile" type="file" accept=".html,.htm,.json">
   </div>
   <table id="koerper">
-    <thead><tr><th>Datum</th><th>Gewicht</th><th>Kalorien In</th><th>Kalorien Out</th><th>Bauchumfang</th></tr></thead>
+    <thead><tr><th>Datum</th><th><span class="lg">Gewicht</span><span class="sm">kg</span></th><th><span class="lg">Kalorien In</span><span class="sm">In</span></th><th><span class="lg">Kalorien Out</span><span class="sm">Out</span></th><th><span class="lg">Bauchumfang</span><span class="sm">Bauch</span></th></tr></thead>
     <tbody></tbody>
   </table>
   <h2>Abnehmen</h2>
   <table id="abnehmen">
-    <thead><tr><th>Datum</th><th>Gewicht</th><th>Bilanz</th><th>Aufnahme</th><th>Training</th><th>Grundverbr.</th><th>Out gesamt</th></tr></thead>
+    <thead><tr><th>Datum</th><th><span class="lg">Gewicht</span><span class="sm">kg</span></th><th>Bilanz</th><th><span class="lg">Aufnahme</span><span class="sm">In</span></th><th><span class="lg">Training</span><span class="sm">Train.</span></th><th><span class="lg">Grundverbr.</span><span class="sm">GV</span></th><th><span class="lg">Out gesamt</span><span class="sm">Out</span></th></tr></thead>
     <tbody></tbody>
   </table>
   <details class="note">
@@ -123,7 +148,7 @@
     for (let t = P(DATA.von); t <= P(DATA.bis); t = addDays(t, 1)) {
       const k = ISO(t), r = DATA.days[k] || {};
       h += `<tr data-day="${k}"><td class="d">${DM(t)}</td>` +
-        KEYS.map(key => `<td class="num edit${r[key] == null ? ' empty' : ''}" data-key="${key}">${fmt(key, r[key])}</td>`).join('') + '</tr>';
+        KEYS.map(key => `<td class="num edit${r[key] == null ? ' empty' : ''}" data-key="${key}" inputmode="decimal">${fmt(key, r[key])}</td>`).join('') + '</tr>';
     }
     document.querySelector('#koerper tbody').innerHTML = h;
   }
@@ -394,7 +419,7 @@
   }
   function exportHtml() {
     const c = document.documentElement.cloneNode(true);
-    c.querySelectorAll('script, #exportBtn, #editBtn, #editHint, #status, .panel').forEach(e => e.remove());
+    c.querySelectorAll('script, #exportBtn, #editBtn, #editHint, #status, .panel, link[rel=manifest], link[rel=icon], link[rel=apple-touch-icon]').forEach(e => e.remove());
     c.querySelector('body').classList.remove('editing');
     c.querySelectorAll('[contenteditable]').forEach(e => e.removeAttribute('contenteditable'));
     c.querySelectorAll('.changed').forEach(e => e.classList.remove('changed'));

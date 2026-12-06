@@ -1,0 +1,15 @@
+{
+  "id": "koerperdaten",
+  "name": "Körperdaten",
+  "short_name": "Körperdaten",
+  "description": "Gewicht, Kalorien und Prognose – Daten aus nohrd-data.",
+  "start_url": "koerperdaten.html",
+  "scope": "koerperdaten.html",
+  "display": "standalone",
+  "background_color": "#fbfaf7",
+  "theme_color": "#a0522d",
+  "icons": [
+    { "src": "icon-waage-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-waage-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

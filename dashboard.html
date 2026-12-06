@@ -3,10 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1F3A4D">
+<link rel="manifest" href="dashboard.webmanifest">
+<link rel="icon" href="icon-rad-192.png">
+<link rel="apple-touch-icon" href="icon-rad-192.png">
 <title>Nohrd | Bike – Trainingsverlauf</title>
 <meta name="description" content="Trainingsverlauf aus dem nohrd-data-Repo – gelesen direkt aus GitHub.">
-<!-- Dashboard v1.3 – Monats-Archiv: Bericht + ZIP (JSONs aus dem Repo, flach ohne Unterordner) per Klick in den Training-Ordner; ehrliche Rückmeldung, Monat erst nach beidem erledigt -->
-<meta name="app-version" content="dashboard-1.3">
+<!-- Dashboard v1.4 – Mobilansicht (Tabelle seitlich wischbar, Datum und kcal fixiert), eigenes Manifest + Rad-Icon. v1.3 – Monats-Archiv: Bericht + ZIP (JSONs aus dem Repo, flach ohne Unterordner) per Klick in den Training-Ordner; ehrliche Rückmeldung, Monat erst nach beidem erledigt -->
+<meta name="app-version" content="dashboard-1.4">
 <style>
   :root{ --navy:#1F3A4D; --ink:#2b2b2b; --mut:#9a9a9a; --line:#e6e6e6; --line2:#f1f1f1; }
   html,body{background:#fff;margin:0;padding:0}
@@ -47,6 +51,26 @@
   .archbtn:hover{background:#15303f}
   .archbtn:disabled{opacity:.5;cursor:default}
   #archstatus{display:block;color:#9a9a9a;font-size:12px;margin-top:10px;min-height:16px}
+  /* Tabelle seitlich wischbar; Datum links und kcal rechts bleiben stehen */
+  .scroller{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  #tbl th:first-child,#tbl td:first-child{position:sticky;left:0;background:#fff;z-index:1}
+  #tbl th:last-child,#tbl td:last-child{position:sticky;right:0;background:#fff;z-index:1}
+  @media (max-width:640px){
+    .wrap{padding:22px 10px 60px}
+    h1{font-size:17px;letter-spacing:.16em}
+    #sum:not(:empty){padding:4px 0 16px;margin:0 0 22px}
+    #sum .sumhead{margin:0 0 12px 8px}
+    #sum .tile{flex:1 1 33%;min-width:0;padding:0 8px;margin-bottom:14px}
+    #sum .tile.hero{flex-basis:100%;min-width:0}
+    #sum .tile + .tile::before{display:none}
+    #sum .num{font-size:21px}
+    #sum .tile.hero .num{font-size:26px}
+    th{padding:0 8px 10px;font-size:10px}
+    td{padding:11px 8px;font-size:14px}
+    #tbl td:first-child,#tbl th:first-child{box-shadow:6px 0 6px -6px rgba(0,0,0,.18)}
+    #tbl td:last-child,#tbl th:last-child{box-shadow:-6px 0 6px -6px rgba(0,0,0,.18)}
+    .morebtn,.archbtn,#tp button{min-height:44px;font-size:14px}
+  }
 </style>
 </head>
 <body>
@@ -61,7 +85,7 @@
     <div><button id="toksave">Speichern &amp; laden</button></div>
   </div>
   <div id="sum"></div>
-  <table id="tbl"><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table>
+  <div class="scroller"><table id="tbl"><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table></div>
   <div style="text-align:center;margin-top:24px"><button id="more" class="morebtn" style="display:none">Mehr laden</button></div>
   <div class="note" id="note"></div>
 </div>
