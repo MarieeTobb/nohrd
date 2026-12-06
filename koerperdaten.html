@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-  @name     Körperdaten v2.5
-  @version  2.5
+  @name     Körperdaten v2.6
+  @version  2.6
   Seite liegt öffentlich in MarieeTobb/nohrd (GitHub Pages) und enthält KEINE persönlichen Daten.
   Daten: privates Repo MarieeTobb/nohrd-data, Datei koerper/koerperdaten.json (Lesen/Schreiben per GitHub-API).
   Token: derselbe wie Live-App und Dashboard (localStorage "nohrd_gh", gleicher Origin).
@@ -44,10 +44,13 @@
   header.top { position:sticky; top:0; z-index:5; background:#fbfaf7; padding:14px 0 6px; margin:-14px 0 14px; border-bottom:1px solid transparent; }
   header.top.stuck { border-bottom-color:#e4dfd4; box-shadow:0 6px 10px -8px rgba(0,0,0,.18); }
   header.top h1 { margin:0; }
-  #editBtn, #exportBtn { position:absolute; top:24px; right:0; font-family:system-ui, sans-serif; font-size:12px; color:#666; background:transparent;
+  #editBtn, #exportBtn, #escBtn { position:absolute; top:24px; right:0; font-family:system-ui, sans-serif; font-size:12px; color:#666; background:transparent;
              border:1px solid #cfc9bc; border-radius:4px; padding:4px 12px; cursor:pointer; letter-spacing:.3px; }
-  #exportBtn { right:auto; left:0; }
-  #editBtn:hover, #exportBtn:hover { background:#f4f1ea; }
+  #exportBtn, #escBtn { right:auto; left:0; }
+  #escBtn { display:none; }
+  body.editing #escBtn { display:block; }
+  body.editing #exportBtn { display:none !important; }
+  #editBtn:hover, #exportBtn:hover, #escBtn:hover { background:#f4f1ea; }
   #editBtn.dirty { color:#fff; background:#a0522d; border-color:#a0522d; }
   #editHint { position:absolute; top:54px; right:0; font-family:system-ui, sans-serif; font-size:11px; color:#a0522d; }
   body.editing #koerper td.edit { outline:1px dashed #d8d1c2; outline-offset:-3px; cursor:text; }
@@ -59,7 +62,7 @@
     .lg { display:none; } .sm { display:inline; }
     header.top { padding:10px 0 8px; margin:-14px 0 10px; }
     header.top h1 { font-size:20px; letter-spacing:.5px; line-height:44px; }
-    #editBtn, #exportBtn { top:10px; font-size:13px; min-height:44px; min-width:72px; padding:0 10px; border-radius:8px; }
+    #editBtn, #exportBtn, #escBtn { top:10px; font-size:13px; min-height:44px; min-width:72px; padding:0 10px; border-radius:8px; }
     #editHint { position:static; text-align:center; margin-top:4px; }
     h2 { font-size:20px; letter-spacing:.5px; margin:28px 0 12px; }
     table { font-size:14px; }
@@ -84,7 +87,8 @@
 <body>
 <div class="wrap">
   <header class="top">
-    <button id="exportBtn" type="button" title="Alle Daten als eigenständige HTML-Datei auf die Festplatte schreiben">Export</button>
+    <button id="exportBtn" type="button">Export</button>
+    <button id="escBtn" type="button">Escape</button>
     <button id="editBtn" type="button">Bearbeiten</button>
     <div id="editHint"></div>
     <h1>Körperdaten 2026</h1>
@@ -246,7 +250,7 @@
     const k = c.parentElement.dataset.day, key = c.dataset.key;
     const v = parse(key, c.textContent);
     const r = DATA.days[k] || {};
-    if (v === undefined) { c.textContent = fmt(key, r[key]); hint.textContent = 'Ungültige Zahl – Wert zurückgesetzt'; return; }
+    if (v === undefined) { c.textContent = fmt(key, r[key]); hint.textContent = 'Ungültige Zahl'; return; }
     hint.textContent = '';
     const alt = r[key] == null ? null : r[key];
     c.textContent = fmt(key, v);
@@ -397,14 +401,39 @@
   }
 
   btn.addEventListener('mousedown', e => e.preventDefault());
+  let snap = null, snapDirty = false;
+  function startEdit(cell) {
+    if (editing || !DATA) return;
+    snap = JSON.stringify(DATA); snapDirty = dirty;
+    setEditing(true); setDirty(dirty); hint.textContent = '';
+    if (cell) cell.focus();
+  }
+  function cancelEdit() {
+    if (!editing) return;
+    if (document.activeElement && document.activeElement.matches('td.edit')) document.activeElement.removeAttribute('contenteditable');
+    DATA = JSON.parse(snap); setEditing(false); renderKoerper(); renderAbnehmen(); setDirty(snapDirty); hint.textContent = '';
+  }
   btn.addEventListener('click', async () => {
     if (document.activeElement && document.activeElement.matches('td.edit')) document.activeElement.blur();
     if (dirty) {
       if (await save()) { setEditing(false); setDirty(false); hint.textContent = ''; document.querySelectorAll('.changed').forEach(c => c.classList.remove('changed')); }
       return;
     }
-    if (!editing) { setEditing(true); setDirty(false); hint.textContent = 'Felder anklicken und ändern · Enter übernimmt, Esc verwirft'; return; }
+    if (!editing) { startEdit(); return; }
     setEditing(false); setDirty(false); hint.textContent = '';
+  });
+  const esc = document.getElementById('escBtn');
+  esc.addEventListener('mousedown', e => e.preventDefault());
+  esc.addEventListener('click', cancelEdit);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && editing && !(e.target.matches && e.target.matches('td.edit'))) cancelEdit(); });
+  // Doppelklick / Doppeltippen auf ein Feld startet den Bearbeiten-Modus
+  tbK.addEventListener('dblclick', e => { const c = e.target.closest('td.edit'); if (c && !editing) startEdit(c); });
+  let lastTap = { t: 0, c: null };
+  tbK.addEventListener('touchend', e => {
+    const c = e.target.closest('td.edit'); if (!c || editing) return;
+    const now = Date.now();
+    if (lastTap.c === c && now - lastTap.t < 350) { e.preventDefault(); startEdit(c); lastTap = { t: 0, c: null }; }
+    else lastTap = { t: now, c };
   });
   window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
   document.getElementById('toksave').onclick = () => { const v = document.getElementById('tok').value.trim(); if (v) { setToken(v); load(); } };
